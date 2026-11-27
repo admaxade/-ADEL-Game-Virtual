@@ -3,43 +3,84 @@ name: ADEL Game Virtual Build
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
+      # 1. تحميل ملفات المستودع
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # 2. فك ضغط ملفات المشروع
       - name: Extract project ZIP
         run: |
           ZIP=$(find . -maxdepth 1 -name "ADEL_Game_Virtual_Source_Adapted.zip" | head -n 1)
-          test -n "$ZIP"
-          mkdir extracted
+
+          if [ -z "$ZIP" ]; then
+            echo "ERROR: Project ZIP file not found!"
+            exit 1
+          fi
+
+          mkdir -p extracted
           unzip -q "$ZIP" -d extracted
+
+          if [ ! -d "extracted/ADEL_Game_Virtual" ]; then
+            echo "ERROR: ADEL_Game_Virtual folder not found inside ZIP!"
+            find extracted -maxdepth 3 -type d
+            exit 1
+          fi
+
           cp -a extracted/ADEL_Game_Virtual/. .
 
+      # 3. إعداد Java 17
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
+      # 4. إعداد Android SDK
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
 
+      # 5. تثبيت مكونات Android المطلوبة
       - name: Install SDK components
         run: |
-          sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;36.1.0" "ndk;27.0.12077973"
           yes | sdkmanager --licenses
 
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.1.0" \
+            "ndk;27.0.12077973"
+
+      # 6. التحقق من ملفات Gradle
+      - name: Verify project files
+        run: |
+          if [ ! -f "gradlew" ]; then
+            echo "ERROR: gradlew not found!"
+            exit 1
+          fi
+
+          if [ ! -f "app/build.gradle" ] && [ ! -f "app/build.gradle.kts" ]; then
+            echo "ERROR: App Gradle file not found!"
+            exit 1
+          fi
+
+          chmod +x gradlew
+
+      # 7. بناء التطبيق
       - name: Build APK
         run: |
-          chmod +x gradlew
           ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
+      # 8. رفع ملف APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
