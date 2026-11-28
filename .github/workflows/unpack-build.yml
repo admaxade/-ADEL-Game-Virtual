@@ -27,6 +27,12 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # Android Command Line Tools 16.0
+          cmdline-tools-version: 12266719
+          packages: ''
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
 
       - name: Locate and extract project ZIP
         shell: bash
@@ -50,7 +56,7 @@ jobs:
               PROJECT_DIR='source_extract'
 
             else
-              echo 'ERROR: Gradle project files not found after extraction.'
+              echo 'ERROR: Project files were not found in the expected ZIP structure.' >&2
               exit 1
             fi
 
@@ -61,21 +67,18 @@ jobs:
             PROJECT_DIR='ADEL_Game_Virtual'
 
           else
-            echo "ERROR: ADEL_Game_Virtual_Source_Adapted.zip not found."
+            echo "ERROR: ADEL_Game_Virtual_Source_Adapted.zip was not found." >&2
             exit 1
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
           echo "Detected project directory: $PROJECT_DIR"
 
       - name: Install Android SDK components
         shell: bash
         run: |
           set -euo pipefail
-
-          set +o pipefail
-          yes | sdkmanager --licenses
-          set -o pipefail
 
           sdkmanager --install \
             "platform-tools" \
@@ -100,15 +103,16 @@ jobs:
 
           ./gradlew --version
 
-      - name: Build Debug APK
+      - name: Build debug APK
         shell: bash
         run: |
           set -euo pipefail
+
           cd "$PROJECT_DIR"
 
           ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
-      - name: Upload Debug APK
+      - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: ADEL-Game-Virtual-debug-${{ github.sha }}
@@ -116,15 +120,16 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Build Release APK
+      - name: Build release APK
         shell: bash
         run: |
           set -euo pipefail
+
           cd "$PROJECT_DIR"
 
           ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
-      - name: Upload Release APK
+      - name: Upload release APK
         uses: actions/upload-artifact@v4
         with:
           name: ADEL-Game-Virtual-release-${{ github.sha }}
