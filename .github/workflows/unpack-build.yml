@@ -24,7 +24,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
@@ -51,7 +50,7 @@ jobs:
               PROJECT_DIR='source_extract'
 
             else
-              echo 'ERROR: Gradle project files not found after extraction.'
+              echo 'ERROR: ZIP extracted, but Gradle project files were not found.'
               exit 1
             fi
 
@@ -99,15 +98,16 @@ jobs:
 
           ./gradlew --version
 
-      - name: Build debug APK
+      - name: Build Debug APK
         shell: bash
         run: |
           set -euo pipefail
+
           cd "$PROJECT_DIR"
 
           ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
-      - name: Upload debug APK
+      - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: ADEL-Game-Virtual-debug-${{ github.sha }}
@@ -115,15 +115,16 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Build release APK
+      - name: Build Release APK
         shell: bash
         run: |
           set -euo pipefail
+
           cd "$PROJECT_DIR"
 
           ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
-      - name: Upload release APK
+      - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
           name: ADEL-Game-Virtual-release-${{ github.sha }}
