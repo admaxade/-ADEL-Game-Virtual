@@ -6,19 +6,20 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      # 1. تحميل ملفات المستودع
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # 2. فك ضغط ملفات المشروع
       - name: Extract project ZIP
         run: |
-          ZIP=$(find . -maxdepth 1 -name "ADEL_Game_Virtual_Source_Adapted.zip" | head -n 1)
+          ZIP=$(find . -maxdepth 1 -name "ADEL_Game_Virtual_Source_Adapted_WORKMANAGER_SILENT_INIT_FIX.zip" | head -n 1)
 
           if [ -z "$ZIP" ]; then
             echo "ERROR: Project ZIP file not found!"
@@ -36,54 +37,50 @@ jobs:
 
           cp -a extracted/ADEL_Game_Virtual/. .
 
-      # 3. إعداد Java 17
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # 4. إعداد Android SDK
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
           packages: platform-tools
 
-      # 5. تثبيت مكونات Android المطلوبة
       - name: Install SDK components
         run: |
           yes | sdkmanager --licenses
-
           sdkmanager --install \
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.1.0" \
             "ndk;27.0.12077973"
 
-      # 6. التحقق من ملفات Gradle
-      - name: Verify project files
+      - name: Prepare Gradle & Signing Key
         run: |
-          if [ ! -f "gradlew" ]; then
-            echo "ERROR: gradlew not found!"
-            exit 1
-          fi
-
-          if [ ! -f "app/build.gradle" ] && [ ! -f "app/build.gradle.kts" ]; then
-            echo "ERROR: App Gradle file not found!"
-            exit 1
-          fi
-
           chmod +x gradlew
 
-      # 7. بناء التطبيق
-      - name: Build APK
-        run: |
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          if [ ! -f "app/release.jks" ]; then
+            keytool -genkey -v -keystore app/release.jks \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -alias adel_key \
+              -storepass 123456 -keypass 123456 \
+              -dname "CN=ADEL, OU=Dev, O=ADEL, L=Cairo, S=Cairo, C=EG"
+          fi
 
-      # 8. رفع ملف APK
-      - name: Upload APK
+      - name: Build Release APK
+        env:
+          ORG_GRADLE_PROJECT_android.injected.signing.store.file: ${{ github.workspace }}/app/release.jks
+          ORG_GRADLE_PROJECT_android.injected.signing.store.password: "123456"
+          ORG_GRADLE_PROJECT_android.injected.signing.key.alias: "adel_key"
+          ORG_GRADLE_PROJECT_android.injected.signing.key.password: "123456"
+        run: |
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: ADEL-Game-Virtual-APK
-          path: app/build/outputs/apk/debug/*.apk
+          name: ADEL-Game-Virtual-Release-APK
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
