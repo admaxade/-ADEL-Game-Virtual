@@ -39,38 +39,48 @@ jobs:
           done
 
           if [ -n "$FOUND_ZIP" ]; then
+            echo "Found source archive: $FOUND_ZIP"
+
             mkdir -p source_extract
+
             unzip -tq "$FOUND_ZIP"
             unzip -q "$FOUND_ZIP" -d source_extract
 
             if [ -f source_extract/ADEL_Game_Virtual/gradlew ] &&
                { [ -f source_extract/ADEL_Game_Virtual/settings.gradle ] ||
                  [ -f source_extract/ADEL_Game_Virtual/settings.gradle.kts ]; }; then
+
               PROJECT_DIR='source_extract/ADEL_Game_Virtual'
 
             elif [ -f source_extract/gradlew ] &&
                  { [ -f source_extract/settings.gradle ] ||
                    [ -f source_extract/settings.gradle.kts ]; }; then
+
               PROJECT_DIR='source_extract'
 
             else
-              echo "ERROR: Gradle project not found inside ZIP."
+              echo "ERROR: Gradle project not found inside ZIP." >&2
               exit 1
             fi
 
           elif [ -f ./gradlew ] &&
                { [ -f ./settings.gradle ] || [ -f ./settings.gradle.kts ]; }; then
+
             PROJECT_DIR='.'
 
-          elif [ -f ./ADEL_Game_Virtual/gradlew ]; then
+          elif [ -f ./ADEL_Game_Virtual/gradlew ] &&
+               { [ -f ./ADEL_Game_Virtual/settings.gradle ] ||
+                 [ -f ./ADEL_Game_Virtual/settings.gradle.kts ]; }; then
+
             PROJECT_DIR='ADEL_Game_Virtual'
 
           else
-            echo "ERROR: No valid project source found."
+            echo "ERROR: No valid project source found." >&2
             exit 1
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Detected project directory: $PROJECT_DIR"
 
           cd "$PROJECT_DIR"
 
@@ -141,8 +151,11 @@ jobs:
             --no-daemon \
             --stacktrace
 
-          test -n "$(find app/build/outputs/apk/debug \
-            -name '*.apk' -print -quit)"
+          if ! find app/build/outputs/apk/debug \
+            -name '*.apk' -print -quit | grep -q .; then
+            echo "ERROR: No Debug APK generated." >&2
+            exit 1
+          fi
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
@@ -179,20 +192,22 @@ jobs:
           APK_FILES=("$RELEASE_DIR"/*.apk)
 
           if [ ${#APK_FILES[@]} -eq 0 ]; then
-            echo "ERROR: No Release APK generated."
+            echo "ERROR: No Release APK generated." >&2
             exit 1
           fi
 
           for apk in "${APK_FILES[@]}"; do
             echo "Verifying: $apk"
 
-            "$APKSIGNER" verify --verbose "$apk" || {
-              echo "ERROR: Release APK is unsigned or invalid."
+            if "$APKSIGNER" verify --verbose "$apk"; then
+              echo "Verification successful: $apk"
+            else
+              echo "ERROR: Release APK verification failed for $apk." >&2
               exit 1
-            }
+            fi
           done
 
-          echo "All Release APK signatures verified."
+          echo "All Release APK signatures verified successfully."
 
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
