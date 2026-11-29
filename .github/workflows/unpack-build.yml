@@ -19,61 +19,91 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          # Android Command Line Tools 16.0
-          cmdline-tools-version: 12266719
-          packages: ''
-          accept-android-sdk-licenses: 'true'
-          log-accepted-android-sdk-licenses: 'false'
-
-      - name: Locate and extract project ZIP
+      - name: Locate and extract project source
         shell: bash
         run: |
           set -euo pipefail
 
-          SOURCE_ZIP='./ADEL_Game_Virtual_Source_Adapted.zip'
+          CANDIDATE_ZIPS=(
+            "./ADEL_Game_Virtual_ProcessMonitor_UI_Integrated.zip"
+            "./ADEL_Game_Virtual_Source_Adapted.zip"
+          )
 
-          if [ -f "$SOURCE_ZIP" ]; then
-            echo "Found source archive: $SOURCE_ZIP"
+          FOUND_ZIP=""
+
+          for zip_file in "${CANDIDATE_ZIPS[@]}"; do
+            if [ -f "$zip_file" ]; then
+              FOUND_ZIP="$zip_file"
+              break
+            fi
+          done
+
+          if [ -n "$FOUND_ZIP" ]; then
+            echo "Found source archive: $FOUND_ZIP"
 
             mkdir -p source_extract
 
-            unzip -tq "$SOURCE_ZIP"
-            unzip -q "$SOURCE_ZIP" -d source_extract
+            unzip -tq "$FOUND_ZIP"
+            unzip -q "$FOUND_ZIP" -d source_extract
 
-            if [ -f source_extract/ADEL_Game_Virtual/gradlew ] && [ -f source_extract/ADEL_Game_Virtual/settings.gradle ]; then
+            if [ -f source_extract/ADEL_Game_Virtual/gradlew ] &&
+               { [ -f source_extract/ADEL_Game_Virtual/settings.gradle ] ||
+                 [ -f source_extract/ADEL_Game_Virtual/settings.gradle.kts ]; }; then
+
               PROJECT_DIR='source_extract/ADEL_Game_Virtual'
 
-            elif [ -f source_extract/gradlew ] && [ -f source_extract/settings.gradle ]; then
+            elif [ -f source_extract/gradlew ] &&
+                 { [ -f source_extract/settings.gradle ] ||
+                   [ -f source_extract/settings.gradle.kts ]; }; then
+
               PROJECT_DIR='source_extract'
 
             else
-              echo 'ERROR: Project files were not found in the expected ZIP structure.' >&2
+              echo "ERROR: Gradle project not found inside ZIP." >&2
               exit 1
             fi
 
-          elif [ -f ./gradlew ] && [ -f ./settings.gradle ]; then
+          elif [ -f ./gradlew ] &&
+               { [ -f ./settings.gradle ] || [ -f ./settings.gradle.kts ]; }; then
+
             PROJECT_DIR='.'
 
-          elif [ -f ./ADEL_Game_Virtual/gradlew ] && [ -f ./ADEL_Game_Virtual/settings.gradle ]; then
+          elif [ -f ./ADEL_Game_Virtual/gradlew ] &&
+               { [ -f ./ADEL_Game_Virtual/settings.gradle ] ||
+                 [ -f ./ADEL_Game_Virtual/settings.gradle.kts ]; }; then
+
             PROJECT_DIR='ADEL_Game_Virtual'
 
           else
-            echo "ERROR: ADEL_Game_Virtual_Source_Adapted.zip was not found." >&2
+            echo "ERROR: No valid project source found." >&2
             exit 1
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
           echo "Detected project directory: $PROJECT_DIR"
+
+          cd "$PROJECT_DIR"
+
+          test -f gradlew
+          test -f gradle/wrapper/gradle-wrapper.properties
+          test -f app/build.gradle -o -f app/build.gradle.kts
+
+      - name: Set up JDK 17 with Gradle Cache
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: 'gradle'
+          cache-dependency-path: '${{ env.PROJECT_DIR }}/gradle/wrapper/gradle-wrapper.properties'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: 12266719
+          packages: ''
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
 
       - name: Install Android SDK components
         shell: bash
@@ -98,7 +128,17 @@ jobs:
           test -f gradle/wrapper/gradle-wrapper.properties
           test -f gradlew
 
-          grep -F 'gradle-8.14.5-bin.zip' gradle/wrapper/gradle-wrapper.properties
+          EXPECTED_GRADLE="gradle-8.14.5-bin.zip"
+
+          ACTUAL_URL=$(grep -E '^distributionUrl=' \
+            gradle/wrapper/gradle-wrapper.properties || true)
+
+          if [[ "$ACTUAL_URL" != *"$EXPECTED_GRADLE"* ]]; then
+            echo "ERROR: Gradle wrapper mismatch!" >&2
+            echo "Expected: $EXPECTED_GRADLE" >&2
+            echo "Found: $ACTUAL_URL" >&2
+            exit 1
+          fi
 
           chmod +x gradlew
 
@@ -111,7 +151,9 @@ jobs:
 
           cd "$PROJECT_DIR"
 
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          ./gradlew :app:assembleDebug \
+            --no-daemon \
+            --stacktrace
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
@@ -128,12 +170,51 @@ jobs:
 
           cd "$PROJECT_DIR"
 
-          ./gradlew :app:assembleRelease --no-daemon --stacktrace
+          ./gradlew :app:assembleRelease \
+            --no-daemon \
+            --stacktrace
+
+          RELEASE_DIR="app/build/outputs/apk/release"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.1.0/apksigner"
+
+          if [ ! -x "$APKSIGNER" ]; then
+            echo "ERROR: apksigner not found." >&2
+            exit 1
+          fi
+
+          shopt -s nullglob
+          APK_FILES=("$RELEASE_DIR"/*.apk)
+
+          if [ ${#APK_FILES[@]} -eq 0 ]; then
+            echo "ERROR: No Release APK was generated." >&2
+            exit 1
+          fi
+
+          ALL_SIGNED=true
+
+          for apk in "${APK_FILES[@]}"; do
+            echo "Checking signature: $apk"
+
+            if "$APKSIGNER" verify "$apk"; then
+              echo "SIGNED: $apk"
+            else
+              echo "UNSIGNED: $apk"
+              ALL_SIGNED=false
+            fi
+          done
+
+          if [ "$ALL_SIGNED" = true ]; then
+            echo "RELEASE_STATUS=signed" >> "$GITHUB_ENV"
+            echo "Release APK signature verification successful."
+          else
+            echo "RELEASE_STATUS=unsigned" >> "$GITHUB_ENV"
+            echo "WARNING: At least one Release APK is unsigned."
+          fi
 
       - name: Upload release APK
         uses: actions/upload-artifact@v4
         with:
-          name: ADEL-Game-Virtual-release-${{ github.sha }}
+          name: ADEL-Game-Virtual-release-${{ env.RELEASE_STATUS }}-${{ github.sha }}
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
