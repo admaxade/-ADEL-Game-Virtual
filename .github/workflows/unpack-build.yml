@@ -19,13 +19,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Locate and extract project source
+      - name: Locate and extract Change1 project source
         shell: bash
         run: |
           set -euo pipefail
 
+          # Build only from the Change1 source archive.
           CANDIDATE_ZIPS=(
-            "./ADEL_Game_Virtual_ProcessMonitor_UI_Integrated.zip"
             "./ADEL_Game_Virtual_Source_Adapted.zip"
           )
 
@@ -39,23 +39,20 @@ jobs:
           done
 
           if [ -n "$FOUND_ZIP" ]; then
-            echo "Found source archive: $FOUND_ZIP"
+            echo "Selected source archive: $FOUND_ZIP"
 
             mkdir -p source_extract
-
             unzip -tq "$FOUND_ZIP"
             unzip -q "$FOUND_ZIP" -d source_extract
 
             if [ -f source_extract/ADEL_Game_Virtual/gradlew ] &&
                { [ -f source_extract/ADEL_Game_Virtual/settings.gradle ] ||
                  [ -f source_extract/ADEL_Game_Virtual/settings.gradle.kts ]; }; then
-
               PROJECT_DIR='source_extract/ADEL_Game_Virtual'
 
             elif [ -f source_extract/gradlew ] &&
                  { [ -f source_extract/settings.gradle ] ||
                    [ -f source_extract/settings.gradle.kts ]; }; then
-
               PROJECT_DIR='source_extract'
 
             else
@@ -65,13 +62,11 @@ jobs:
 
           elif [ -f ./gradlew ] &&
                { [ -f ./settings.gradle ] || [ -f ./settings.gradle.kts ]; }; then
-
             PROJECT_DIR='.'
 
           elif [ -f ./ADEL_Game_Virtual/gradlew ] &&
                { [ -f ./ADEL_Game_Virtual/settings.gradle ] ||
                  [ -f ./ADEL_Game_Virtual/settings.gradle.kts ]; }; then
-
             PROJECT_DIR='ADEL_Game_Virtual'
 
           else
@@ -87,6 +82,7 @@ jobs:
           test -f gradlew
           test -f gradle/wrapper/gradle-wrapper.properties
           test -f app/build.gradle -o -f app/build.gradle.kts
+          test -f Bcore/src/main/java/top/niunaijun/blackbox/utils/AttributionSourceUtils.java
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -94,6 +90,11 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
+          cache-dependency-path: |
+            ${{ env.PROJECT_DIR }}/**/*.gradle
+            ${{ env.PROJECT_DIR }}/**/*.gradle.kts
+            ${{ env.PROJECT_DIR }}/**/gradle-wrapper.properties
+            ${{ env.PROJECT_DIR }}/**/gradle.properties
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
@@ -126,7 +127,6 @@ jobs:
           test -f gradle/wrapper/gradle-wrapper.properties
 
           chmod +x gradlew
-
           ./gradlew --version
 
       - name: Run Unit Tests
@@ -206,6 +206,8 @@ jobs:
               exit 1
             fi
           done
+
+          echo "All Release APK signatures verified successfully."
 
           echo "All Release APK signatures verified successfully."
 
